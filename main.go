@@ -232,9 +232,6 @@ Examples:
 		os.Exit(1)
 	}
 
-	if report.HasFindings() {
-		os.Exit(2)
-	}
 	if report.HasScanErrors() {
 		os.Exit(1)
 	}
