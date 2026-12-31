@@ -255,3 +255,13 @@ func TestResolveLink(t *testing.T) {
 		})
 	}
 }
+
+func TestCookieHeaderDropsSetCookieAttributes(t *testing.T) {
+	got := cookieHeader([]*http.Cookie{
+		{Name: "JSESSIONID", Value: "session123", Path: "/", HttpOnly: true, Secure: true},
+		{Name: "glide_user_route", Value: "glide.abc", Path: "/", MaxAge: 3600},
+	})
+	if want := "JSESSIONID=session123; glide_user_route=glide.abc"; got != want {
+		t.Fatalf("cookieHeader() = %q, want %q", got, want)
+	}
+}

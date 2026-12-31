@@ -218,10 +218,13 @@ func BuildReproduction(session *Session, widgetID string, end, statusCode int) *
 	}
 }
 
+// cookieHeader renders cookies the way the scan requests send them. Session
+// cookies come from Set-Cookie, so their attributes (Path, Expires, HttpOnly)
+// must not leak into the reproduction's Cookie header.
 func cookieHeader(cookies []*http.Cookie) string {
 	parts := make([]string, 0, len(cookies))
 	for _, c := range cookies {
-		parts = append(parts, c.String())
+		parts = append(parts, (&http.Cookie{Name: c.Name, Value: c.Value}).String())
 	}
 	return strings.Join(parts, "; ")
 }
