@@ -93,7 +93,10 @@ func TestEnumerateTableAPIOnlyReturnsExposed(t *testing.T) {
 	})
 
 	session := &Session{Target: "TARGET_HOST", Token: "token123"}
-	results := EnumerateTableAPI(context.Background(), session, []string{"sys_user", "incident"}, 1, 2, client)
+	results, counts := EnumerateTableAPI(context.Background(), session, []string{"sys_user", "incident"}, 1, 2, client)
+	if counts[StatusExposed] != 1 || counts[StatusNotExposed] != 1 || len(counts) != 2 {
+		t.Fatalf("counts = %v", counts)
+	}
 
 	if len(results) != 1 {
 		t.Fatalf("expected 1 exposed result, got %d", len(results))

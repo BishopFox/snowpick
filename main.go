@@ -32,6 +32,7 @@ type ScanConfig struct {
 	Discover             bool
 	DiscoverLimit        int
 	TableAPI             bool
+	Redact               bool
 }
 
 // version is set at build time via -ldflags "-X main.version=v0.2.0".
@@ -64,6 +65,7 @@ func main() {
 		discoverLimit      = flag.Int("discover-limit", 100, "max tables to probe from dynamic discovery")
 		tableAPI           = flag.Bool("table-api", false, "probe /api/now/table/{table} REST API for data exposure")
 		vendor             = flag.String("vendor", "", "X-Vendor header value for engagement tracking")
+		redact             = flag.Bool("redact", false, "replace the session token and cookies in reproduction output with REDACTED")
 	)
 
 	flag.Usage = func() {
@@ -97,6 +99,8 @@ Custom inputs:
 Output:
   -output FILE           JSON output file (default: stdout)
   -quiet                 suppress informational output (errors still print)
+  -redact                replace the session token and cookies in reproduction
+                         output with REDACTED
 
 Network:
   -proxy URL             proxy URL (http, https, socks5, socks5h)
@@ -206,6 +210,7 @@ Examples:
 		Discover:             *discover,
 		DiscoverLimit:        *discoverLimit,
 		TableAPI:             *tableAPI,
+		Redact:               *redact,
 	}
 
 	logf("%s %s%s | %d targets | %d widgets | proxy %s\n",
@@ -466,7 +471,11 @@ func scanTarget(ctx context.Context, target string, cfg *ScanConfig, prog *progr
 
 	// Dynamic widget discovery via sp_widget table.
 	if cfg.DiscoverWidgetsLimit > 0 {
-		discovered, _ := DiscoverWidgets(ctx, session, cfg.DiscoverWidgetsLimit, client)
+		discovered, err := DiscoverWidgets(ctx, session, cfg.DiscoverWidgetsLimit, client)
+		result.WidgetDiscovery = &Discovery{Found: len(discovered)}
+		if err != nil {
+			result.WidgetDiscovery.Error = err.Error()
+		}
 		if len(discovered) > 0 {
 			widgets = MergeWidgets(widgets, discovered)
 		}
@@ -481,6 +490,16 @@ func scanTarget(ctx context.Context, target string, cfg *ScanConfig, prog *progr
 			if err == nil {
 				wr.Samples = samples
 				wr.SampleCount = len(samples)
+				// A sample ID of the form "table:sys_id" names the table the record
+				// came from. The widget name alone does not say what it returns.
+				for _, s := range samples {
+					if table, sysID, ok := strings.Cut(s.ID, ":"); ok && table != "" && len(sysID) == 32 {
+						if wr.RecordTypes == nil {
+							wr.RecordTypes = map[string]int{}
+						}
+						wr.RecordTypes[table]++
+					}
+				}
 				wr.Hints = ClassifyWidget(w.Name, samples)
 				if len(wr.Hints) == 0 {
 					wr.Hints = ReviewRequiredHint(wr.RecordCount)
@@ -497,14 +516,18 @@ func scanTarget(ctx context.Context, target string, cfg *ScanConfig, prog *progr
 	// Dynamic schema discovery via sys_db_object.
 	tableCandidates := cfg.TableCandidates
 	if cfg.Discover && cfg.EnumerateTables {
-		discoveredTables, _ := DiscoverTables(ctx, session, cfg.DiscoverLimit, client)
+		discoveredTables, err := DiscoverTables(ctx, session, cfg.DiscoverLimit, client)
+		result.TableDiscovery = &Discovery{Found: len(discoveredTables)}
+		if err != nil {
+			result.TableDiscovery.Error = err.Error()
+		}
 		if len(discoveredTables) > 0 {
 			tableCandidates = MergeTableCandidates(tableCandidates, discoveredTables)
 		}
 	}
 
 	if cfg.EnumerateTables {
-		result.TableFindings = EnumerateTables(ctx, session, tableCandidates, cfg.SampleCount, cfg.TableConcurrency, client)
+		result.TableFindings, result.TableProbes = EnumerateTables(ctx, session, tableCandidates, cfg.SampleCount, cfg.TableConcurrency, client)
 		for i, table := range result.TableFindings {
 			result.TableFindings[i].Hints = ClassifyTable(table.Table, table.Field, table.Samples)
 			if len(result.TableFindings[i].Hints) == 0 && (table.Status == StatusExposed || table.Status == StatusCountOracle) {
@@ -515,7 +538,38 @@ func scanTarget(ctx context.Context, target string, cfg *ScanConfig, prog *progr
 
 	// Table REST API probing.
 	if cfg.TableAPI {
-		result.TableAPIFindings = EnumerateTableAPI(ctx, session, DefaultTableAPITables, cfg.SampleCount, cfg.TableConcurrency, client)
+		result.TableAPIFindings, result.TableAPIProbes = EnumerateTableAPI(ctx, session, DefaultTableAPITables, cfg.SampleCount, cfg.TableConcurrency, client)
+	}
+
+	// The reproduction output carries the live guest session. With -redact it
+	// stays safe to attach to a ticket. Short cookie values are flags, not secrets.
+	if cfg.Redact {
+		pairs := []string{session.Token, "REDACTED"}
+		for _, c := range session.Cookies {
+			if len(c.Value) >= 8 {
+				pairs = append(pairs, c.Value, "REDACTED")
+			}
+		}
+		replacer := strings.NewReplacer(pairs...)
+		redact := func(r *Reproduction) {
+			if r == nil {
+				return
+			}
+			for k, v := range r.Headers {
+				r.Headers[k] = replacer.Replace(v)
+			}
+			r.Curl = replacer.Replace(r.Curl)
+			r.OracleHint = replacer.Replace(r.OracleHint)
+		}
+		for i := range result.Widgets {
+			redact(result.Widgets[i].Reproduction)
+		}
+		for i := range result.TableFindings {
+			redact(result.TableFindings[i].Reproduction)
+		}
+		for i := range result.TableAPIFindings {
+			redact(result.TableAPIFindings[i].Reproduction)
+		}
 	}
 
 	// Build the atomic output block for this target.

@@ -31,6 +31,19 @@ type TargetResult struct {
 	Widgets          []WidgetResult       `json:"widgets,omitempty"`
 	TableFindings    []TableResult        `json:"table_findings,omitempty"`
 	TableAPIFindings []TableAPIResult     `json:"table_api_findings,omitempty"`
+	// Probe counts by status. They are absent when that check did not run.
+	TableProbes    map[WidgetStatus]int `json:"table_probes,omitempty"`
+	TableAPIProbes map[WidgetStatus]int `json:"table_api_probes,omitempty"`
+	// Discovery outcomes. They are absent when discovery was not attempted.
+	WidgetDiscovery *Discovery `json:"widget_discovery,omitempty"`
+	TableDiscovery  *Discovery `json:"table_discovery,omitempty"`
+}
+
+// Discovery records what dynamic discovery returned. Found is 0 with no error
+// when the instance answered but returned no rows to the guest session.
+type Discovery struct {
+	Found int    `json:"found"`
+	Error string `json:"error,omitempty"`
 }
 
 // BuildReport creates the final report from scan results.

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -297,8 +299,8 @@ func TestDiscoverWidgetsGracefulFailure(t *testing.T) {
 
 	session := &Session{Target: "TARGET_HOST", Token: "token123"}
 	widgets, err := DiscoverWidgets(context.Background(), session, 50, client)
-	if err != nil {
-		t.Fatalf("expected nil error on graceful failure, got %v", err)
+	if err == nil {
+		t.Fatal("expected the query error, so the caller can record why discovery found nothing")
 	}
 	if widgets != nil {
 		t.Fatalf("expected nil widgets on 404, got %#v", widgets)
@@ -342,5 +344,77 @@ func TestHasFindingsCountOracle(t *testing.T) {
 	}
 	if !report.HasFindings() {
 		t.Fatal("expected HasFindings=true for count oracle")
+	}
+}
+
+// TestScanTargetReportsCoverage runs one target end to end. It checks that the
+// report says what the scan could not test, names the returned record type, and
+// keeps the session out of the reproduction output when -redact is set.
+func TestScanTargetReportsCoverage(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	const cookie = "SESSIONVALUE1234"
+	client := fakeClient(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.URL.Path == "/login.do":
+			resp := jsonResponse(200, "var g_ck = '"+token+"';")
+			resp.Header.Add("Set-Cookie", "JSESSIONID="+cookie+"; Path=/")
+			return resp, nil
+		case r.URL.Path == "/stats.do":
+			return jsonResponse(404, ""), nil
+		case r.URL.Path == "/api/now/sp/widget/"+simpleListWidgetID:
+			switch r.URL.Query().Get("t") {
+			case "sp_widget", "incident":
+				return jsonResponse(500, ""), nil
+			}
+			return jsonResponse(200, `{"result":{"data":{"count":0,"list":[]}}}`), nil
+		case r.URL.Path == "/api/now/sp/widget/widget123":
+			return jsonResponse(200, `{"result":{"data":{"results":{
+				"meta":{"count":40},
+				"results":[{"title":"Article","id":"kb_knowledge:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
+			}}}}`), nil
+		case strings.HasPrefix(r.URL.Path, "/api/now/table/"):
+			return jsonResponse(403, ""), nil
+		}
+		return jsonResponse(200, ""), nil
+	})
+
+	result := scanTarget(context.Background(), "TARGET_HOST", &ScanConfig{
+		Client:               client,
+		Widgets:              []Widget{{ID: "widget123", Name: "ticket-attachments"}},
+		TableCandidates:      []TableCandidate{{Table: "incident", Field: "number"}, {Table: "task", Field: "number"}},
+		SampleCount:          1,
+		TableConcurrency:     1,
+		EnumerateTables:      true,
+		DiscoverWidgetsLimit: 50,
+		TableAPI:             true,
+		Redact:               true,
+	}, &progress{total: 1})
+
+	if result.WidgetDiscovery == nil || result.WidgetDiscovery.Found != 0 || result.WidgetDiscovery.Error != "HTTP 500" {
+		t.Fatalf("WidgetDiscovery = %#v", result.WidgetDiscovery)
+	}
+	if result.TableDiscovery != nil {
+		t.Fatalf("TableDiscovery = %#v, want nil because -discover is off", result.TableDiscovery)
+	}
+	if result.TableProbes[StatusError] != 1 || result.TableProbes[StatusNotExposed] != 1 {
+		t.Fatalf("TableProbes = %v", result.TableProbes)
+	}
+	if result.TableAPIProbes[StatusNotExposed] != len(DefaultTableAPITables) {
+		t.Fatalf("TableAPIProbes = %v", result.TableAPIProbes)
+	}
+
+	widget := result.Widgets[0]
+	if widget.Status != StatusExposed || widget.RecordTypes["kb_knowledge"] != 1 {
+		t.Fatalf("widget = %#v", widget)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), token) || strings.Contains(string(data), cookie) {
+		t.Fatalf("redacted report still holds session material: %s", data)
+	}
+	if !strings.Contains(widget.Reproduction.Curl, "X-UserToken: REDACTED") {
+		t.Fatalf("curl = %s", widget.Reproduction.Curl)
 	}
 }

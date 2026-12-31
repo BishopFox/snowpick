@@ -311,3 +311,18 @@ func TestHintTagsEmpty(t *testing.T) {
 		t.Fatalf("expected empty string, got %q", tags)
 	}
 }
+
+func TestSampleMatchesCountsRecordsNotFields(t *testing.T) {
+	samples := []RecordSample{
+		{Title: "Contact a@example.com", Snippet: "or b@example.com"},
+		{Title: "No address here"},
+		{Title: "Reach c@example.com"},
+	}
+	hints := ClassifyWidget("some-widget", samples)
+	if len(hints) != 1 || hints[0].Category != ImpactPII {
+		t.Fatalf("hints = %#v", hints)
+	}
+	if hints[0].SampleMatches != 2 {
+		t.Fatalf("SampleMatches = %d, want 2 of 3 samples", hints[0].SampleMatches)
+	}
+}

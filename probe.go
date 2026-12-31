@@ -43,6 +43,7 @@ type WidgetResult struct {
 	RecordCount    int            `json:"record_count"`
 	SampleCount    int            `json:"sample_count,omitempty"`
 	EvidenceFields []string       `json:"evidence_fields,omitempty"`
+	RecordTypes    map[string]int `json:"record_types,omitempty"` // table name -> sampled records, from "table:sys_id" sample IDs
 	Samples        []RecordSample `json:"samples,omitempty"`
 	Hints          []Hint         `json:"hints,omitempty"`
 	Reproduction   *Reproduction  `json:"reproduction,omitempty"`

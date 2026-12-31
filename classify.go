@@ -24,6 +24,9 @@ type Hint struct {
 	Basis    string         `json:"basis"` // "observed", "inferred", "none"
 	Reason   string         `json:"reason"`
 	Signals  []string       `json:"signals"`
+	// SampleMatches is the number of sampled records whose content matched.
+	// Compare it with the finding's sample_count to judge how common the signal is.
+	SampleMatches int `json:"sample_matches,omitempty"`
 }
 
 // Fixed reason strings for deterministic output.
@@ -108,6 +111,7 @@ type hintAccumulator struct {
 	signals  map[ImpactCategory][]string
 	observed map[ImpactCategory]bool
 	reasons  map[ImpactCategory]string
+	matches  map[ImpactCategory]int
 }
 
 func newHintAccumulator() *hintAccumulator {
@@ -115,6 +119,7 @@ func newHintAccumulator() *hintAccumulator {
 		signals:  map[ImpactCategory][]string{},
 		observed: map[ImpactCategory]bool{},
 		reasons:  map[ImpactCategory]string{},
+		matches:  map[ImpactCategory]int{},
 	}
 }
 
@@ -144,10 +149,11 @@ func (h *hintAccumulator) build() []Hint {
 		}
 		sort.Strings(sigs)
 		out = append(out, Hint{
-			Category: cat,
-			Basis:    basis,
-			Reason:   h.reasons[cat],
-			Signals:  sigs,
+			Category:      cat,
+			Basis:         basis,
+			Reason:        h.reasons[cat],
+			Signals:       sigs,
+			SampleMatches: h.matches[cat],
 		})
 	}
 	return out
@@ -169,9 +175,7 @@ func ClassifyWidget(widgetName string, samples []RecordSample) []Hint {
 	}
 
 	for _, s := range samples {
-		classifyContent(acc, s.Title)
-		classifyContent(acc, s.Snippet)
-		classifyContent(acc, s.ID)
+		classifyContent(acc, s.Title, s.Snippet, s.ID)
 	}
 
 	return acc.build()
@@ -211,13 +215,19 @@ func ReviewRequiredHint(recordCount int) []Hint {
 	}}
 }
 
-func classifyContent(acc *hintAccumulator, text string) {
-	if text == "" {
-		return
-	}
+// classifyContent checks the text fields of one sampled record. A record counts
+// once per category, however many of its fields match.
+func classifyContent(acc *hintAccumulator, texts ...string) {
 	for cat, rule := range contentPatterns {
-		if match := rule.pattern.FindString(text); match != "" {
-			acc.addObserved(cat, "content:"+match, rule.reason)
+		matched := false
+		for _, text := range texts {
+			if match := rule.pattern.FindString(text); match != "" {
+				acc.addObserved(cat, "content:"+match, rule.reason)
+				matched = true
+			}
+		}
+		if matched {
+			acc.matches[cat]++
 		}
 	}
 }
