@@ -157,12 +157,10 @@ Route traffic through Burp, ZAP, or a SOCKS proxy. Use `-rate` to throttle reque
 
 ### Pipeline mode
 
-Suppress progress output with `-quiet`. JSON goes to stdout by default, or to a file with `-output`. Exit code `2` means findings exist, `1` means one or more targets could not be tested, and `0` means the scan completed without findings.
+Suppress progress output with `-quiet`. JSON goes to stdout by default, or to a file with `-output`. Exit code `0` means the scan completed (with or without findings) and `1` means one or more targets could not be tested. Check the JSON report for findings.
 
 ```bash
 ❯ snowpick -target prod.service-now.com -quiet -output results.json
-❯ echo $?
-2
 ```
 
 ## Working with results
