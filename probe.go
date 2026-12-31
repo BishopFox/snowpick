@@ -114,10 +114,6 @@ func ProbeWidget(ctx context.Context, session *Session, widget Widget, client *h
 			repro.OracleHint = BuildOracleHint(session, widget.ID)
 		}
 		result.Reproduction = repro
-	} else if count == 0 && len(wr.Result.Data.Results.Results) == 0 {
-		// Widget responded but no data — could be not exposed or empty.
-		// Check if we got a structured response at all.
-		result.Status = StatusNotExposed
 	} else {
 		result.Status = StatusNotExposed
 	}
