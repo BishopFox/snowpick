@@ -81,18 +81,15 @@ var DefaultTableCandidates = []TableCandidate{
 
 // DiscoverTables queries sys_db_object via widget-simple-list to enumerate all
 // table names on the instance, then creates baseline TableCandidate entries.
-// Returns nil, nil on graceful failure (e.g. sys_db_object not accessible).
+// A query error is returned so the caller can record why discovery found nothing.
 func DiscoverTables(ctx context.Context, session *Session, limit int, client *http.Client) ([]TableCandidate, error) {
 	candidate := TableCandidate{Table: "sys_db_object", Field: "name"}
 	wr, _, err := querySimpleList(ctx, session, candidate, client)
 	if err != nil {
-		return nil, nil // graceful: sys_db_object not accessible
+		return nil, err
 	}
 	if wr.Result.InvalidToken {
-		return nil, nil
-	}
-	if wr.Result.Data.Count == 0 || len(wr.Result.Data.List) == 0 {
-		return nil, nil
+		return nil, errors.New("invalid_token response")
 	}
 
 	var candidates []TableCandidate
@@ -160,7 +157,10 @@ func MergeTableCandidates(base, extra []TableCandidate) []TableCandidate {
 	return out
 }
 
-func EnumerateTables(ctx context.Context, session *Session, candidates []TableCandidate, sampleCount, concurrency int, client *http.Client) []TableResult {
+// EnumerateTables returns the exposed and count-only tables, plus how many
+// probes ended in each status. The counts let a reader tell "nothing exposed"
+// apart from "the probes failed".
+func EnumerateTables(ctx context.Context, session *Session, candidates []TableCandidate, sampleCount, concurrency int, client *http.Client) ([]TableResult, map[WidgetStatus]int) {
 	if concurrency < 1 {
 		concurrency = 1
 	}
@@ -181,12 +181,14 @@ func EnumerateTables(ctx context.Context, session *Session, candidates []TableCa
 	wg.Wait()
 
 	results := make([]TableResult, 0)
+	counts := map[WidgetStatus]int{}
 	for _, result := range allResults {
-		if result != nil && (result.Status == StatusExposed || result.Status == StatusCountOracle) {
+		counts[result.Status]++
+		if result.Status == StatusExposed || result.Status == StatusCountOracle {
 			results = append(results, *result)
 		}
 	}
-	return results
+	return results, counts
 }
 
 func ProbeTable(ctx context.Context, session *Session, candidate TableCandidate, sampleCount int, client *http.Client) *TableResult {

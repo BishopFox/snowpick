@@ -182,12 +182,14 @@ The JSON output contains finding details, including impact hints, request detail
       "status": "exposed",
       "record_count": 847,
       "sample_count": 10,
+      "record_types": {"kb_knowledge": 10},
       "hints": [
         {
           "category": "pii",
           "basis": "observed",
           "reason": "email pattern in sample content",
-          "signals": ["content:admin@example.com"]
+          "signals": ["content:admin@example.com"],
+          "sample_matches": 1
         },
         {
           "category": "internal_operations",
@@ -205,9 +207,16 @@ The JSON output contains finding details, including impact hints, request detail
         "curl": "curl -i -sS -X 'POST' ..."
       }
     }
-  ]
+  ],
+  "table_probes": {"not_exposed": 25, "error": 1},
+  "table_api_probes": {"not_exposed": 12},
+  "widget_discovery": {"found": 0, "error": "HTTP 403"}
 }
 ```
+
+`table_findings` and `table_api_findings` list only exposed tables. `table_probes` and `table_api_probes` count every probe by status, so an empty findings list with `error` counts means the check did not complete. They are absent when that check did not run. `widget_discovery` and `table_discovery` record how many entries discovery returned and the error when it failed. `record_types` names the table behind a widget's sampled records, which the widget name does not always reveal. `sample_matches` is the number of sampled records that matched a content pattern. Compare it with `sample_count`.
+
+The reproduction output holds the live guest session token and cookies. Use `-redact` to replace them with `REDACTED` before you share a report. To replay a redacted request, take a fresh token from `/login.do`.
 
 Table enumeration findings appear under `table_findings`, and Table REST API findings appear under `table_api_findings`. They use the same `hints` structure. Table API findings also include both `record_count` and `sample_count` when a total count is available.
 
@@ -261,6 +270,8 @@ TARGETS
 OUTPUT
   -output string          JSON output file (default: stdout)
   -quiet                  Suppress informational output
+  -redact                 Replace the session token and cookies in
+                          reproduction output with REDACTED
   -version                Print version and exit
 
 CONNECTION

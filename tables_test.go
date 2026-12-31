@@ -101,7 +101,7 @@ func TestEnumerateTablesOnlyReturnsExposed(t *testing.T) {
 	})
 
 	session := &Session{Target: "TARGET_HOST", Token: "token123"}
-	results := EnumerateTables(context.Background(), session, []TableCandidate{
+	results, counts := EnumerateTables(context.Background(), session, []TableCandidate{
 		{Table: "incident", Field: "number"},
 		{Table: "task", Field: "number"},
 	}, 10, 2, client)
@@ -110,6 +110,9 @@ func TestEnumerateTablesOnlyReturnsExposed(t *testing.T) {
 	}
 	if len(results) != 1 || results[0].Table != "incident" {
 		t.Fatalf("results = %#v", results)
+	}
+	if counts[StatusExposed] != 1 || counts[StatusNotExposed] != 1 || len(counts) != 2 {
+		t.Fatalf("counts = %v", counts)
 	}
 }
 
@@ -244,8 +247,8 @@ func TestDiscoverTablesGracefulFailure(t *testing.T) {
 
 	session := &Session{Target: "TARGET_HOST", Token: "token123"}
 	tables, err := DiscoverTables(context.Background(), session, 100, client)
-	if err != nil {
-		t.Fatalf("expected nil error, got %v", err)
+	if err == nil {
+		t.Fatal("expected the query error, so the caller can record why discovery found nothing")
 	}
 	if tables != nil {
 		t.Fatalf("expected nil tables on 404, got %#v", tables)

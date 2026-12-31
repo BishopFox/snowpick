@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -61,19 +62,16 @@ func LoadWidgetsFile(path string) ([]Widget, error) {
 }
 
 // DiscoverWidgets queries the sp_widget table via widget-simple-list to enumerate
-// all widgets installed on the instance. Returns nil, nil on graceful failure
-// (e.g. sp_widget not accessible), so callers can fall back to defaults.
+// all widgets installed on the instance. A query error is returned so the
+// caller can record why discovery found nothing and fall back to defaults.
 func DiscoverWidgets(ctx context.Context, session *Session, limit int, client *http.Client) ([]Widget, error) {
 	candidate := TableCandidate{Table: "sp_widget", Field: "id"}
 	wr, _, err := querySimpleList(ctx, session, candidate, client)
 	if err != nil {
-		return nil, nil // graceful: sp_widget not accessible
+		return nil, err
 	}
 	if wr.Result.InvalidToken {
-		return nil, nil
-	}
-	if wr.Result.Data.Count == 0 || len(wr.Result.Data.List) == 0 {
-		return nil, nil
+		return nil, errors.New("invalid_token response")
 	}
 
 	var widgets []Widget

@@ -147,7 +147,8 @@ func ProbeTableAPI(ctx context.Context, session *Session, table string, limit in
 }
 
 // EnumerateTableAPI probes tables via the REST API with bounded concurrency.
-func EnumerateTableAPI(ctx context.Context, session *Session, tables []string, limit, concurrency int, client *http.Client) []TableAPIResult {
+// It returns the exposed tables, plus how many probes ended in each status.
+func EnumerateTableAPI(ctx context.Context, session *Session, tables []string, limit, concurrency int, client *http.Client) ([]TableAPIResult, map[WidgetStatus]int) {
 	if concurrency < 1 {
 		concurrency = 1
 	}
@@ -168,12 +169,14 @@ func EnumerateTableAPI(ctx context.Context, session *Session, tables []string, l
 	wg.Wait()
 
 	var results []TableAPIResult
+	counts := map[WidgetStatus]int{}
 	for _, r := range allResults {
-		if r != nil && r.Status == StatusExposed {
+		counts[r.Status]++
+		if r.Status == StatusExposed {
 			results = append(results, *r)
 		}
 	}
-	return results
+	return results, counts
 }
 
 func buildTableAPIReproduction(session *Session, table string, limit, statusCode int) *Reproduction {

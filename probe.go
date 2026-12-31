@@ -43,6 +43,7 @@ type WidgetResult struct {
 	RecordCount    int            `json:"record_count"`
 	SampleCount    int            `json:"sample_count,omitempty"`
 	EvidenceFields []string       `json:"evidence_fields,omitempty"`
+	RecordTypes    map[string]int `json:"record_types,omitempty"` // table name -> sampled records, from "table:sys_id" sample IDs
 	Samples        []RecordSample `json:"samples,omitempty"`
 	Hints          []Hint         `json:"hints,omitempty"`
 	Reproduction   *Reproduction  `json:"reproduction,omitempty"`
@@ -114,10 +115,6 @@ func ProbeWidget(ctx context.Context, session *Session, widget Widget, client *h
 			repro.OracleHint = BuildOracleHint(session, widget.ID)
 		}
 		result.Reproduction = repro
-	} else if count == 0 && len(wr.Result.Data.Results.Results) == 0 {
-		// Widget responded but no data — could be not exposed or empty.
-		// Check if we got a structured response at all.
-		result.Status = StatusNotExposed
 	} else {
 		result.Status = StatusNotExposed
 	}
