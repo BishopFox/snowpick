@@ -565,7 +565,7 @@ func scanTarget(ctx context.Context, target string, cfg *ScanConfig, prog *progr
 	}
 
 	// Progress counter on last line.
-	emit(prog.line())
+	emit("%s", prog.line())
 
 	flushLines(lines)
 	return result

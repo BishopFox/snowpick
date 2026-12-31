@@ -33,7 +33,7 @@ Or build from source:
 ❯ go build -o snowpick .
 ```
 
-Requires Go 1.21 or later.
+Requires Go 1.26 or later.
 
 ## Usage
 
